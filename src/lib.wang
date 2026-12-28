@@ -9,6 +9,7 @@ pub class Policy {
     Jitter: float64;
 }
 
+// @api Construct capped exponential backoff policy. | 构建有上限的指数退避策略。
 pub fn Exponential(max_attempts: int64, initial_ms: int64, max_ms: int64, multiplier: float64) -> Policy {
     return new Policy {
         MaxAttempts: max_attempts, InitialMs: initial_ms, MaxMs: max_ms,
@@ -16,6 +17,7 @@ pub fn Exponential(max_attempts: int64, initial_ms: int64, max_ms: int64, multip
     };
 }
 
+// @api Construct constant-delay retry policy. | 构建固定延迟重试策略。
 pub fn Linear(max_attempts: int64, delay_ms: int64) -> Policy {
     return new Policy {
         MaxAttempts: max_attempts, InitialMs: delay_ms, MaxMs: delay_ms,
@@ -23,55 +25,86 @@ pub fn Linear(max_attempts: int64, delay_ms: int64) -> Policy {
     };
 }
 
+// @api Copy policy with bounded symmetric jitter fraction. | 复制策略并设置有界对称抖动比例。
 pub fn WithJitter(base: Policy, fraction: float64) -> Policy {
     var f: float64 = fraction;
-    if (f < 0.0) { f = 0.0; }
-    if (f > 1.0) { f = 1.0; }
+    if (Finite(f) && f < 0.0) { f = 0.0; }
+    if (Finite(f) && f > 1.0) { f = 1.0; }
     return new Policy {
         MaxAttempts: base.MaxAttempts, InitialMs: base.InitialMs, MaxMs: base.MaxMs,
         Multiplier: base.Multiplier, Linear: base.Linear, Jitter: f
     };
 }
 
-fn BaseDelay(p: Policy, attempt: int64) -> int64 {
-    if (attempt <= 1) { return p.InitialMs; }
-    if (p.Linear) { return p.InitialMs; }
-    var delay: float64 = p.InitialMs as float64;
-    var i: int64 = 1;
-    while (i < attempt) {
-        delay = delay * p.Multiplier;
-        if (delay >= p.MaxMs as float64) { return p.MaxMs; }
-        i += 1;
-    }
-    let rounded: int64 = delay as int64;
-    if (rounded > p.MaxMs) { return p.MaxMs; }
-    return rounded;
+fn Finite(value: float64) -> bool {
+    return value == value && value <= 1.7976931348623157e308 && value >= -1.7976931348623157e308;
 }
 
-// Returns delay in milliseconds for a 1-based attempt number.
-// jitter01 is a caller-supplied value in [0, 1) so results stay deterministic.
+// @api Validate durations, multiplier, attempts and jitter. | 校验时间、倍率、尝试次数与抖动。
+pub fn IsValid(p: Policy) -> bool {
+    return p.MaxAttempts >= 0 && p.InitialMs >= 0 && p.MaxMs >= p.InitialMs && Finite(p.Multiplier) && p.Multiplier >= 1.0 && Finite(p.Jitter) && p.Jitter >= 0.0 && p.Jitter <= 1.0;
+}
+
+// Exponentiation by squaring gives bounded O(log(attempt)) work even for
+// unlimited policies. Pre-cap each factor; no overflowing integer cast.
+fn BaseDelay(p: Policy, attempt: int64) -> int64 {
+    if (attempt == 1 || p.Linear || p.Multiplier == 1.0 || p.InitialMs == 0 || p.InitialMs == p.MaxMs) { return p.InitialMs; }
+    var delay = p.InitialMs as float64;
+    var cap = p.MaxMs as float64;
+    var factor = p.Multiplier;
+    if (factor > cap) { factor = cap; }
+    var exponent = attempt - 1;
+    while (exponent > 0) {
+        if (exponent % 2 == 1) {
+            delay *= factor;
+            if (delay >= cap) { return p.MaxMs; }
+        }
+        exponent /= 2;
+        if (exponent > 0) {
+            factor *= factor;
+            if (factor >= cap) { factor = cap; }
+        }
+    }
+    if (delay >= cap) { return p.MaxMs; }
+    return delay as int64;
+}
+
+// MaxAttempts=0 means unlimited on-demand delay only. Attempts are 1-based.
+// @api Return checked 1-based retry delay or minus one. | 返回从一开始的已校验延迟或负一。
 pub fn DelayMs(p: Policy, attempt: int64, jitter01: float64) -> int64 {
-    if (p.MaxAttempts > 0 && attempt > p.MaxAttempts) { return -1; }
-    let base: int64 = BaseDelay(p, attempt);
-    if (base <= 0) { return 0; }
-    var j: float64 = jitter01;
+    if (!IsValid(p) || attempt <= 0 || !Finite(jitter01) || (p.MaxAttempts > 0 && attempt > p.MaxAttempts)) { return -1; }
+    var base = BaseDelay(p, attempt);
+    if (base == 0 || p.Jitter == 0.0 || jitter01 == 0.5) { return base; }
+    var j = jitter01;
     if (j < 0.0) { j = 0.0; }
     if (j > 1.0) { j = 1.0; }
-    let offset: float64 = (j * 2.0 - 1.0) * p.Jitter;
-    var out: int64 = (base as float64 * (1.0 + offset)) as int64;
-    if (out < 0) { out = 0; }
-    if (out > p.MaxMs) { out = p.MaxMs; }
-    return out;
+    var offset = (j * 2.0 - 1.0) * p.Jitter;
+    var adjusted = (base as float64) * (1.0 + offset);
+    if (adjusted <= 0.0) { return 0; }
+    if (adjusted >= p.MaxMs as float64) { return p.MaxMs; }
+    return adjusted as int64;
 }
 
-pub fn Schedule(p: Policy, jitter01: float64) -> List<int64> {
-    let out: List<int64> = List.New();
+// Materialize only a caller-bounded prefix (maximum 65,536 delays).
+// @api Materialize a caller-bounded prefix of at most 65536 delays. | 生成调用方限额前缀，最多 65536 项延迟。
+pub fn ScheduleBounded(p: Policy, jitter01: float64, max_entries: int32) -> List<int64> {
+    var out: List<int64> = List.New();
+    if (!IsValid(p) || !Finite(jitter01) || max_entries < 0 || max_entries > 65536) { return out; }
+    var total = max_entries as int64;
+    if (p.MaxAttempts > 0 && p.MaxAttempts < total) { total = p.MaxAttempts; }
     var attempt: int64 = 1;
-    while (true) {
-        let delay: int64 = DelayMs(p, attempt, jitter01);
-        if (delay < 0) { break; }
+    while (attempt <= total) {
+        var delay = DelayMs(p, attempt, jitter01);
+        if (delay < 0) { return List.New(); }
         out.Push(delay);
         attempt += 1;
     }
     return out;
+}
+
+// A complete schedule is available only for finite bounded policies.
+// @api Return full schedule only for finite policies of at most 65536 attempts. | 仅为最多 65536 次的有限策略生成完整计划。
+pub fn Schedule(p: Policy, jitter01: float64) -> List<int64> {
+    if (p.MaxAttempts <= 0 || p.MaxAttempts > 65536) { return List.New(); }
+    return ScheduleBounded(p, jitter01, p.MaxAttempts as int32);
 }

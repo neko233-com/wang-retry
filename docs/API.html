@@ -1,0 +1,9 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>wang-retry API</title></head><body><h1>wang-retry API / 接口</h1>
+<article id="Exponential"><h2><code>pub fn Exponential(max_attempts: int64, initial_ms: int64, max_ms: int64, multiplier: float64) -&gt; Policy</code></h2><p lang="en">Construct capped exponential backoff policy.</p><p lang="zh">构建有上限的指数退避策略。</p></article>
+<article id="Linear"><h2><code>pub fn Linear(max_attempts: int64, delay_ms: int64) -&gt; Policy</code></h2><p lang="en">Construct constant-delay retry policy.</p><p lang="zh">构建固定延迟重试策略。</p></article>
+<article id="WithJitter"><h2><code>pub fn WithJitter(base: Policy, fraction: float64) -&gt; Policy</code></h2><p lang="en">Copy policy with bounded symmetric jitter fraction.</p><p lang="zh">复制策略并设置有界对称抖动比例。</p></article>
+<article id="IsValid"><h2><code>pub fn IsValid(p: Policy) -&gt; bool</code></h2><p lang="en">Validate durations, multiplier, attempts and jitter.</p><p lang="zh">校验时间、倍率、尝试次数与抖动。</p></article>
+<article id="DelayMs"><h2><code>pub fn DelayMs(p: Policy, attempt: int64, jitter01: float64) -&gt; int64</code></h2><p lang="en">Return checked 1-based retry delay or minus one.</p><p lang="zh">返回从一开始的已校验延迟或负一。</p></article>
+<article id="ScheduleBounded"><h2><code>pub fn ScheduleBounded(p: Policy, jitter01: float64, max_entries: int32) -&gt; List&lt;int64&gt;</code></h2><p lang="en">Materialize a caller-bounded prefix of at most 65536 delays.</p><p lang="zh">生成调用方限额前缀，最多 65536 项延迟。</p></article>
+<article id="Schedule"><h2><code>pub fn Schedule(p: Policy, jitter01: float64) -&gt; List&lt;int64&gt;</code></h2><p lang="en">Return full schedule only for finite policies of at most 65536 attempts.</p><p lang="zh">仅为最多 65536 次的有限策略生成完整计划。</p></article>
+</body></html>
