@@ -1,70 +1,70 @@
-import "../src/lib.wang" as retry;
+import "../src/Retry.wang" as Retry;
 
 @Test
-fn exponential_backoff_caps_at_max() {
-    const p = retry.Exponential(5, 100, 500, 2.0);
-    AssertEq(retry.DelayMs(p, 1, 0.5), 100);
-    AssertEq(retry.DelayMs(p, 2, 0.5), 200);
-    AssertEq(retry.DelayMs(p, 3, 0.5), 400);
-    AssertEq(retry.DelayMs(p, 4, 0.5), 500);
+fn ExponentialBackoffCapsAtMax() {
+    const p = Retry.Exponential(5, 100, 500, 2.0);
+    AssertEq(Retry.DelayMs(p, 1, 0.5), 100);
+    AssertEq(Retry.DelayMs(p, 2, 0.5), 200);
+    AssertEq(Retry.DelayMs(p, 3, 0.5), 400);
+    AssertEq(Retry.DelayMs(p, 4, 0.5), 500);
 }
 
 @Test
-fn linear_stays_constant() {
-    const p = retry.Linear(3, 250);
-    const s: List<int64> = retry.Schedule(p, 0.5);
+fn LinearStaysConstant() {
+    const p = Retry.Linear(3, 250);
+    const s: List<int64> = Retry.Schedule(p, 0.5);
     AssertEq(s.Len(), 3);
     AssertEq(s[0], 250);
     AssertEq(s[2], 250);
-    AssertEq(retry.DelayMs(p, 4, 0.5), -1);
+    AssertEq(Retry.DelayMs(p, 4, 0.5), -1);
 }
 
 @Test
-fn jitter_bounds_are_deterministic() {
-    const p = retry.WithJitter(retry.Exponential(3, 100, 1000, 2.0), 0.25);
-    AssertEq(retry.DelayMs(p, 1, 0.0), 75);
-    AssertEq(retry.DelayMs(p, 1, 0.5), 100);
-    AssertEq(retry.DelayMs(p, 1, 1.0), 125);
+fn JitterBoundsAreDeterministic() {
+    const p = Retry.WithJitter(Retry.Exponential(3, 100, 1000, 2.0), 0.25);
+    AssertEq(Retry.DelayMs(p, 1, 0.0), 75);
+    AssertEq(Retry.DelayMs(p, 1, 0.5), 100);
+    AssertEq(Retry.DelayMs(p, 1, 1.0), 125);
 }
 
 @Test
-fn zero_initial_delay_is_zero() {
-    const p = retry.Exponential(2, 0, 1000, 2.0);
-    AssertEq(retry.DelayMs(p, 1, 0.5), 0);
+fn ZeroInitialDelayIsZero() {
+    const p = Retry.Exponential(2, 0, 1000, 2.0);
+    AssertEq(Retry.DelayMs(p, 1, 0.5), 0);
 }
 
 @Test
 fn InvalidAttemptsAndPolicyAreRejected() {
-    var p = retry.Exponential(5, 100, 500, 2.0);
-    AssertEq(retry.DelayMs(p, 0, 0.5), -1);
-    AssertEq(retry.DelayMs(p, -1, 0.5), -1);
-    AssertEq(retry.DelayMs(retry.Exponential(5, 100, 50, 2.0), 1, 0.5), -1);
-    AssertEq(retry.DelayMs(retry.Exponential(5, 100, 500, 0.5), 1, 0.5), -1);
-    AssertEq(retry.DelayMs(retry.Linear(-1, 2), 1, 0.5), -1);
+    var p = Retry.Exponential(5, 100, 500, 2.0);
+    AssertEq(Retry.DelayMs(p, 0, 0.5), -1);
+    AssertEq(Retry.DelayMs(p, -1, 0.5), -1);
+    AssertEq(Retry.DelayMs(Retry.Exponential(5, 100, 50, 2.0), 1, 0.5), -1);
+    AssertEq(Retry.DelayMs(Retry.Exponential(5, 100, 500, 0.5), 1, 0.5), -1);
+    AssertEq(Retry.DelayMs(Retry.Linear(-1, 2), 1, 0.5), -1);
 }
 
 @Test
 fn BoundedSchedulesAndHugeAttempts() {
-    var unlimited = retry.Exponential(0, 1, 1000, 2.0);
-    Assert(retry.IsValid(unlimited));
-    AssertEq(retry.DelayMs(unlimited, 9223372036854775807, 0.5), 1000);
-    AssertEq(retry.Schedule(unlimited, 0.5).Len(), 0);
-    var prefix = retry.ScheduleBounded(unlimited, 0.5, 4);
+    var unlimited = Retry.Exponential(0, 1, 1000, 2.0);
+    Assert(Retry.IsValid(unlimited));
+    AssertEq(Retry.DelayMs(unlimited, 9223372036854775807, 0.5), 1000);
+    AssertEq(Retry.Schedule(unlimited, 0.5).Len(), 0);
+    var prefix = Retry.ScheduleBounded(unlimited, 0.5, 4);
     AssertEq(prefix.Len(), 4);
     AssertEq(prefix.Get(3), 8);
-    AssertEq(retry.ScheduleBounded(unlimited, 0.5, 65537).Len(), 0);
-    AssertEq(retry.Schedule(retry.Linear(1000000, 1), 0.5).Len(), 0);
-    AssertEq(retry.DelayMs(retry.Exponential(0, 0, 1000, 2.0), 9223372036854775807, 0.5), 0);
-    AssertEq(retry.DelayMs(retry.Exponential(0, 7, 1000, 1.0), 9223372036854775807, 0.5), 7);
+    AssertEq(Retry.ScheduleBounded(unlimited, 0.5, 65537).Len(), 0);
+    AssertEq(Retry.Schedule(Retry.Linear(1000000, 1), 0.5).Len(), 0);
+    AssertEq(Retry.DelayMs(Retry.Exponential(0, 0, 1000, 2.0), 9223372036854775807, 0.5), 0);
+    AssertEq(Retry.DelayMs(Retry.Exponential(0, 7, 1000, 1.0), 9223372036854775807, 0.5), 7);
 }
 
 @Test
 fn ExactLargeDelayAndJitterCap() {
     var maximum: int64 = 9223372036854775807;
-    var linear = retry.Linear(2, maximum);
-    AssertEq(retry.DelayMs(linear, 1, 0.5), maximum);
-    AssertEq(retry.DelayMs(retry.WithJitter(linear, 1.0), 1, 1.0), maximum);
-    AssertEq(retry.DelayMs(retry.WithJitter(linear, 1.0), 1, 0.0), 0);
-    var policy = retry.Exponential(5, 9007199254740993, maximum, 1.0);
-    AssertEq(retry.DelayMs(policy, 5, 0.5), 9007199254740993);
+    var linear = Retry.Linear(2, maximum);
+    AssertEq(Retry.DelayMs(linear, 1, 0.5), maximum);
+    AssertEq(Retry.DelayMs(Retry.WithJitter(linear, 1.0), 1, 1.0), maximum);
+    AssertEq(Retry.DelayMs(Retry.WithJitter(linear, 1.0), 1, 0.0), 0);
+    var policy = Retry.Exponential(5, 9007199254740993, maximum, 1.0);
+    AssertEq(Retry.DelayMs(policy, 5, 0.5), 9007199254740993);
 }
